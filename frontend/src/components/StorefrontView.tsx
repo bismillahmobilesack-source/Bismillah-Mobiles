@@ -402,6 +402,16 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
 
                 return (
                   <article key={product.id} className="product-card">
+                    {product.image_url && (
+                      <div className="product-thumb-wrap">
+                        <img
+                          src={product.image_url}
+                          alt={product.name}
+                          loading="lazy"
+                          className="product-thumb-img"
+                        />
+                      </div>
+                    )}
                     <div className="product-card-top">
                       <span className="sku-tag tabular-nums">{product.sku}</span>
                       <span className="brand-tag">{product.brand}</span>

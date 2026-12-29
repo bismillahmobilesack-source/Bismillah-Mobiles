@@ -26,6 +26,7 @@ export interface Product {
   sku: string;
   name: string;
   category: ProductCategory;
+  sub_category?: string;
   brand: string;
   specs: Record<string, string>;
   price: number;
