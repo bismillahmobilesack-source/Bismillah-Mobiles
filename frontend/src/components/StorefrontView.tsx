@@ -9,7 +9,9 @@ import {
   Plus,
   Minus,
   Trash2,
-  ArrowUpRight
+  ArrowUpRight,
+  LocateFixed,
+  Lock
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { CATEGORY_LABELS, SHOP_INFO, STARTER_CATALOG } from '../lib/catalog';
@@ -21,12 +23,18 @@ import {
   formatINR,
   updateCartItemQuantity
 } from '../lib/cart';
+import type { CustomerSessionInfo } from '../App';
 import type {
   CartItem,
   PaymentMethod,
   Product,
   ProductCategory
 } from '../types/database';
+
+interface StorefrontViewProps {
+  customer: CustomerSessionInfo | null;
+  onRequireSignIn: () => void;
+}
 
 interface LookupResponse {
   found: boolean;
@@ -40,19 +48,32 @@ interface LookupResponse {
   message?: string;
 }
 
-export function StorefrontView() {
+export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProps) {
   const [products, setProducts] = useState<Product[]>(STARTER_CATALOG);
   const [usingLiveDb, setUsingLiveDb] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all'>('all');
   const [cart, setCart] = useState<CartItem[]>([]);
 
-  // Checkout state (Pay in Store / UPI / Cash MVP)
+  // Compulsory Checkout & Delivery State
   const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryLat, setDeliveryLat] = useState<number | null>(null);
+  const [deliveryLng, setDeliveryLng] = useState<number | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pay_in_store');
   const [checkoutStatus, setCheckoutStatus] = useState<string | null>(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+
+  useEffect(() => {
+    if (!customer) return;
+    if (customer.fullName && !customerName) setCustomerName(customer.fullName);
+    if (customer.email && !customerEmail) setCustomerEmail(customer.email);
+    if (customer.phone && !customerPhone) setCustomerPhone(customer.phone);
+  }, [customer, customerName, customerEmail, customerPhone]);
 
   // Order & Repair Ticket lookup
   const [lookupCode, setLookupCode] = useState('');
@@ -97,14 +118,73 @@ export function StorefrontView() {
 
   const totals = useMemo(() => calculateInvoiceTotals(cart, 0), [cart]);
 
+  function handleDetectLiveLocation() {
+    if (!('geolocation' in navigator)) {
+      setLocationNote('Live location is not supported by this browser. Please type your address.');
+      return;
+    }
+
+    setLocating(true);
+    setLocationNote('Tracking your live location...');
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setDeliveryLat(lat);
+        setDeliveryLng(lng);
+
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`
+          );
+          if (res.ok) {
+            const geo = (await res.json()) as { display_name?: string };
+            if (geo.display_name) {
+              setDeliveryAddress(geo.display_name);
+              setLocationNote(`Live location captured (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
+              setLocating(false);
+              return;
+            }
+          }
+        } catch {
+          // Fallback to coordinates if reverse geocoding is unreachable
+        }
+
+        setDeliveryAddress(`GPS Location: ${lat.toFixed(5)}, ${lng.toFixed(5)} (Please add door no. / street)`);
+        setLocationNote('Coordinates captured. You can refine the street details above.');
+        setLocating(false);
+      },
+      () => {
+        setLocationNote('Location permission denied or unavailable. Please enter your address manually.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }
+
   async function handleCheckoutSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (cart.length === 0) return;
 
+    if (!customer) {
+      setCheckoutStatus('Please sign in and verify OTP before placing your order.');
+      onRequireSignIn();
+      return;
+    }
+
     const cleanName = customerName.trim();
+    const cleanEmail = customerEmail.trim();
     const cleanPhone = customerPhone.trim();
-    if (!cleanName || cleanPhone.replace(/\D/g, '').length < 10) {
-      setCheckoutStatus('Please enter your name and a valid 10-digit mobile number.');
+    const cleanAddress = deliveryAddress.trim();
+
+    if (
+      cleanName.length < 2 ||
+      !cleanEmail.includes('@') ||
+      cleanPhone.replace(/\D/g, '').length < 10 ||
+      cleanAddress.length < 8
+    ) {
+      setCheckoutStatus('Name, Email ID, 10-digit Mobile Number, and Address are all compulsory.');
       return;
     }
 
@@ -130,7 +210,11 @@ export function StorefrontView() {
           headers: { 'Idempotency-Key': idempotencyKey },
           body: {
             customer_name: cleanName,
+            customer_email: cleanEmail,
             customer_phone: cleanPhone,
+            delivery_address: cleanAddress,
+            delivery_lat: deliveryLat,
+            delivery_lng: deliveryLng,
             payment_method: paymentMethod,
             items: itemsPayload
           }
@@ -144,6 +228,10 @@ export function StorefrontView() {
             p_idempotency_key: idempotencyKey,
             p_customer_name: cleanName,
             p_customer_phone: cleanPhone,
+            p_customer_email: cleanEmail,
+            p_delivery_address: cleanAddress,
+            p_delivery_lat: deliveryLat,
+            p_delivery_lng: deliveryLng,
             p_payment_method: paymentMethod,
             p_items: itemsPayload,
             p_tax_rate: 0
@@ -160,7 +248,7 @@ export function StorefrontView() {
       }
 
       setCheckoutStatus(
-        `Order ${orderNumber} reserved (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}. Pick up or pay at No. 96, Bazaar Street, Acharapakkam.`
+        `Order ${orderNumber} placed (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}. Delivery/Pickup details saved.`
       );
       setCart([]);
     } catch {
@@ -429,20 +517,61 @@ export function StorefrontView() {
               </div>
 
               <form onSubmit={handleCheckoutSubmit} className="checkout-form">
+                {!customer && (
+                  <div className="checkout-signin-notice">
+                    <Lock size={15} />
+                    <span>Sign in with Google or Email OTP to place your order.</span>
+                    <button type="button" className="btn-link" onClick={onRequireSignIn}>
+                      Sign In
+                    </button>
+                  </div>
+                )}
+
                 <input
                   type="text"
-                  placeholder="Your full name"
+                  placeholder="Full name *"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   required
                 />
                 <input
+                  type="email"
+                  placeholder="Email ID *"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  required
+                />
+                <input
                   type="tel"
-                  placeholder="10-digit mobile number"
+                  placeholder="10-digit mobile number *"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   required
                 />
+
+                <div className="address-field-wrap">
+                  <div className="address-header-row">
+                    <span className="address-label">Delivery / Pickup Address *</span>
+                    <button
+                      type="button"
+                      className="locate-btn"
+                      onClick={handleDetectLiveLocation}
+                      disabled={locating}
+                    >
+                      <LocateFixed size={14} />
+                      <span>{locating ? 'Locating...' : 'Track Live Location'}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    placeholder="House/Door no., street, Acharapakkam or use live location..."
+                    value={deliveryAddress}
+                    onChange={(e) => setDeliveryAddress(e.target.value)}
+                    required
+                  />
+                  {locationNote && <p className="location-note tabular-nums">{locationNote}</p>}
+                </div>
+
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
@@ -458,7 +587,11 @@ export function StorefrontView() {
                   className="btn-paper-primary btn-full"
                   disabled={cart.length === 0 || submittingOrder}
                 >
-                  {submittingOrder ? 'Placing Order...' : 'Reserve Order'}
+                  {submittingOrder
+                    ? 'Placing Order...'
+                    : customer
+                      ? 'Place Order'
+                      : 'Sign In & Place Order'}
                 </button>
 
                 {checkoutStatus && (

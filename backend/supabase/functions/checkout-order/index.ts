@@ -32,14 +32,24 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const customerName = String(body.customer_name ?? '').trim();
     const customerPhone = String(body.customer_phone ?? '').trim();
+    const customerEmail = String(body.customer_email ?? '').trim();
+    const deliveryAddress = String(body.delivery_address ?? '').trim();
+    const deliveryLat = typeof body.delivery_lat === 'number' ? body.delivery_lat : null;
+    const deliveryLng = typeof body.delivery_lng === 'number' ? body.delivery_lng : null;
     const paymentMethod = String(body.payment_method ?? 'pay_in_store');
     const items = Array.isArray(body.items) ? (body.items as CheckoutItemInput[]) : [];
 
-    if (customerName.length < 2 || customerPhone.replace(/\D/g, '').length < 10 || items.length === 0) {
-      return new Response(JSON.stringify({ error: 'Invalid customer or order item details' }), {
-        status: 400,
-        headers: { ...cors, 'Content-Type': 'application/json' }
-      });
+    if (
+      customerName.length < 2 ||
+      !customerEmail.includes('@') ||
+      customerPhone.replace(/\D/g, '').length < 10 ||
+      deliveryAddress.length < 8 ||
+      items.length === 0
+    ) {
+      return new Response(
+        JSON.stringify({ error: 'Name, email, 10-digit mobile number, address, and items are required' }),
+        { status: 400, headers: { ...cors, 'Content-Type': 'application/json' } }
+      );
     }
 
     for (const item of items) {
@@ -63,6 +73,10 @@ Deno.serve(async (req: Request) => {
       p_idempotency_key: idempotencyKey,
       p_customer_name: customerName,
       p_customer_phone: customerPhone,
+      p_customer_email: customerEmail,
+      p_delivery_address: deliveryAddress,
+      p_delivery_lat: deliveryLat,
+      p_delivery_lng: deliveryLng,
       p_payment_method: paymentMethod,
       p_items: items,
       p_tax_rate: 0

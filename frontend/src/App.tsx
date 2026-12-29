@@ -1,41 +1,92 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { LogOut, UserCheck } from 'lucide-react';
 import { StorefrontView } from './components/StorefrontView';
-import { OwnerStudioView } from './components/OwnerStudioView';
+import { CustomerAuthPanel } from './components/CustomerAuthPanel';
 import { SHOP_INFO } from './lib/catalog';
+import { supabase } from './lib/supabase';
+
+export interface CustomerSessionInfo {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+}
 
 export function App() {
-  const [surface, setSurface] = useState<'storefront' | 'studio'>('storefront');
+  const [authOpen, setAuthOpen] = useState(false);
+  const [customer, setCustomer] = useState<CustomerSessionInfo | null>(null);
+
+  async function refreshCustomerSession() {
+    if (!supabase) return;
+    const { data } = await supabase.auth.getSession();
+    const user = data.session?.user;
+    if (!user) {
+      setCustomer(null);
+      return;
+    }
+    const meta = (user.user_metadata ?? {}) as Record<string, string | undefined>;
+    setCustomer({
+      id: user.id,
+      email: user.email ?? '',
+      fullName: meta.full_name ?? meta.name ?? '',
+      phone: meta.phone ?? ''
+    });
+  }
+
+  useEffect(() => {
+    refreshCustomerSession();
+    if (!supabase) return;
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      refreshCustomerSession();
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setCustomer(null);
+  }
 
   return (
     <div className="app-root">
       <header className="editorial-navbar">
         <div className="container editorial-navbar-inner">
-          <a href="#top" className="editorial-brand" onClick={() => setSurface('storefront')}>
+          <a href="#top" className="editorial-brand">
             <span className="brand-dot" aria-hidden="true" />
             <span className="brand-title">{SHOP_INFO.name}</span>
             <span className="brand-city">Acharapakkam</span>
           </a>
 
-          <nav className="surface-switcher" aria-label="Application surface">
-            <button
-              type="button"
-              className={`surface-btn ${surface === 'storefront' ? 'is-active' : ''}`}
-              onClick={() => setSurface('storefront')}
-            >
-              Storefront
-            </button>
-            <button
-              type="button"
-              className={`surface-btn ${surface === 'studio' ? 'is-active' : ''}`}
-              onClick={() => setSurface('studio')}
-            >
-              Owner Studio
-            </button>
-          </nav>
+          <div className="nav-right-group">
+            {customer ? (
+              <div className="customer-pill-group">
+                <span className="hairline-pill">
+                  <UserCheck size={15} />
+                  <span>{customer.fullName || customer.email}</span>
+                </span>
+                <button type="button" className="btn-paper-secondary" onClick={handleSignOut}>
+                  <LogOut size={14} />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            ) : (
+              <button type="button" className="btn-paper-primary" onClick={() => setAuthOpen(true)}>
+                Sign In / Sign Up
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      <main>{surface === 'storefront' ? <StorefrontView /> : <OwnerStudioView />}</main>
+      <main>
+        <StorefrontView
+          customer={customer}
+          onRequireSignIn={() => setAuthOpen(true)}
+        />
+      </main>
 
       <footer className="editorial-footer">
         <div className="container editorial-footer-inner">
@@ -45,6 +96,12 @@ export function App() {
           </span>
         </div>
       </footer>
+
+      <CustomerAuthPanel
+        isOpen={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={refreshCustomerSession}
+      />
     </div>
   );
 }

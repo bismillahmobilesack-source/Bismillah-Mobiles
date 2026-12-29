@@ -5,8 +5,12 @@
   "outputDirectory": "frontend/dist",
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "source": "/owner",
+      "destination": "/owner.html"
+    },
+    {
+      "source": "/owner/(.*)",
+      "destination": "/owner.html"
     }
   ]
 }

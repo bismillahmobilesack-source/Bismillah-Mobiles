@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Lock, LogOut, PackagePlus, ClipboardList, ReceiptIndianRupee, ShieldCheck } from 'lucide-react';
+import {
+  Lock,
+  LogOut,
+  PackagePlus,
+  ClipboardList,
+  ReceiptIndianRupee,
+  ShieldCheck,
+  Sparkles
+} from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import type { UserRole } from '../types/database';
 
@@ -12,7 +20,13 @@ export function OwnerStudioView() {
   const [loading, setLoading] = useState(true);
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<UserRole | null>(null);
-  const [activeTab, setActiveTab] = useState<'catalog' | 'imei' | 'repairs' | 'ledger'>('catalog');
+  const [activeTab, setActiveTab] = useState<'catalog' | 'imei' | 'repairs' | 'ledger' | 'ai'>('catalog');
+
+  // AI Market & Sales Analyst State
+  const [aiPrompt, setAiPrompt] = useState('Analyze recent sales, low-stock spares, and repair turnaround.');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiReport, setAiReport] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +59,7 @@ export function OwnerStudioView() {
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
     if (!supabase) {
-      setAuthError('Supabase client is not configured. Check your .env file.');
+      setAuthError('Supabase client is not configured. Check frontend/.env.');
       return;
     }
     setAuthError(null);
@@ -70,6 +84,29 @@ export function OwnerStudioView() {
     await supabase.auth.signOut();
     setSessionEmail(null);
     setUserRole(null);
+  }
+
+  async function handleRunAiInsights(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    setAiLoading(true);
+    setAiError(null);
+    setAiReport(null);
+
+    try {
+      const { data, error } = await supabase.functions.invoke('ai-market-insights', {
+        body: { prompt: aiPrompt.trim() }
+      });
+      if (error) {
+        setAiError('Unable to run AI insights. Ensure ai-market-insights Edge Function and GEMINI_API_KEY secret are deployed.');
+        return;
+      }
+      setAiReport(String(data?.analysis ?? 'No analysis returned.'));
+    } catch {
+      setAiError('Failed to connect to AI Market & Sales Edge Function.');
+    } finally {
+      setAiLoading(false);
+    }
   }
 
   if (loading) {
@@ -193,14 +230,22 @@ export function OwnerStudioView() {
           <ReceiptIndianRupee size={15} />
           <span>Accounting Ledger</span>
         </button>
+        <button
+          type="button"
+          className={`cat-tab ${activeTab === 'ai' ? 'is-active' : ''}`}
+          onClick={() => setActiveTab('ai')}
+        >
+          <Sparkles size={15} />
+          <span>AI Market &amp; Sales</span>
+        </button>
       </div>
 
       <div className="studio-panel">
         {activeTab === 'catalog' && (
           <div>
-            <h3>Product Upload &amp; Image Validation</h3>
+            <h3>Product Upload &amp; S3 Media Validation</h3>
             <p className="studio-muted">
-              Connected to <code>products</code> table and scoped <code>product-images</code> bucket (5 MB max, JPEG/PNG/WebP).
+              Connected to <code>products</code> table and <code>s3-media-upload</code> / <code>product-images</code> (5 MB max, JPEG/PNG/WebP).
             </p>
           </div>
         )}
@@ -224,8 +269,32 @@ export function OwnerStudioView() {
           <div>
             <h3>Accounting Ledger (Non-GST Default + Optional GST)</h3>
             <p className="studio-muted tabular-nums">
-              Tracks <code>ledger_entries</code>, payment modes (Pay in Store / UPI / Cash), credit/udhaar balances, and immutable <code>audit_logs</code>.
+              Tracks <code>ledger_entries</code>, payment modes (Pay in Store / UPI / Cash), credit/udhaar balances, and S3 backups.
             </p>
+          </div>
+        )}
+        {activeTab === 'ai' && (
+          <div className="ai-panel">
+            <h3>AI Sales, Market &amp; Automation Assistant (Gemini)</h3>
+            <p className="studio-muted">
+              Runs strictly on the backend via <code>ai-market-insights</code> Edge Function using <code>GEMINI_API_KEY</code> stored in Supabase secrets.
+            </p>
+
+            <form onSubmit={handleRunAiInsights} className="ai-form">
+              <textarea
+                rows={3}
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="Ask about sales trends, UV glass/earbuds stock, or repair turnaround..."
+              />
+              <button type="submit" className="btn-paper-primary" disabled={aiLoading}>
+                <Sparkles size={15} />
+                <span>{aiLoading ? 'Analyzing Shop Data...' : 'Run Market & Sales Analysis'}</span>
+              </button>
+            </form>
+
+            {aiError && <p className="studio-error">{aiError}</p>}
+            {aiReport && <pre className="ai-report-box">{aiReport}</pre>}
           </div>
         )}
       </div>
