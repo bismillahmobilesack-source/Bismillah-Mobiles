@@ -60,6 +60,7 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+drop trigger if exists trg_profiles_updated_at on public.profiles;
 create trigger trg_profiles_updated_at
   before update on public.profiles
   for each row execute function public.set_updated_at();
@@ -87,6 +88,7 @@ create table if not exists public.products (
 create index if not exists idx_products_category on public.products(category);
 create index if not exists idx_products_active on public.products(is_active);
 
+drop trigger if exists trg_products_updated_at on public.products;
 create trigger trg_products_updated_at
   before update on public.products
   for each row execute function public.set_updated_at();
@@ -110,6 +112,7 @@ create table if not exists public.inventory_items (
 
 create index if not exists idx_inventory_product_status on public.inventory_items(product_id, status);
 
+drop trigger if exists trg_inventory_items_updated_at on public.inventory_items;
 create trigger trg_inventory_items_updated_at
   before update on public.inventory_items
   for each row execute function public.set_updated_at();
@@ -141,6 +144,7 @@ create table if not exists public.orders (
 create index if not exists idx_orders_customer on public.orders(customer_id);
 create index if not exists idx_orders_number on public.orders(order_number);
 
+drop trigger if exists trg_orders_updated_at on public.orders;
 create trigger trg_orders_updated_at
   before update on public.orders
   for each row execute function public.set_updated_at();
@@ -182,6 +186,7 @@ create table if not exists public.repair_tickets (
 create index if not exists idx_repair_tickets_code on public.repair_tickets(ticket_code);
 create index if not exists idx_repair_tickets_customer on public.repair_tickets(customer_id);
 
+drop trigger if exists trg_repair_tickets_updated_at on public.repair_tickets;
 create trigger trg_repair_tickets_updated_at
   before update on public.repair_tickets
   for each row execute function public.set_updated_at();

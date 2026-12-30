@@ -7,6 +7,8 @@ alter table public.orders
   add column if not exists delivery_lat double precision,
   add column if not exists delivery_lng double precision;
 
+drop function if exists public.checkout_order(text, text, text, public.payment_method, jsonb, numeric, text);
+
 create or replace function public.checkout_order(
   p_idempotency_key text,
   p_customer_name text,

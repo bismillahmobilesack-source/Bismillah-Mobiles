@@ -53,15 +53,18 @@ alter table public.webhook_events enable row level security;
 -- ============================================================================
 -- 3. Policies: profiles
 -- ============================================================================
+drop policy if exists "Users can view own profile" on public.profiles;
 create policy "Users can view own profile"
   on public.profiles for select
   using (id = auth.uid() or public.is_staff());
 
+drop policy if exists "Users can update own non-role fields" on public.profiles;
 create policy "Users can update own non-role fields"
   on public.profiles for update
   using (id = auth.uid())
   with check (id = auth.uid() and role = (select role from public.profiles where id = auth.uid()));
 
+drop policy if exists "Owners manage all profiles" on public.profiles;
 create policy "Owners manage all profiles"
   on public.profiles for all
   using (public.current_user_role() = 'OWNER')
@@ -70,10 +73,12 @@ create policy "Owners manage all profiles"
 -- ============================================================================
 -- 4. Policies: products
 -- ============================================================================
+drop policy if exists "Public can read active products" on public.products;
 create policy "Public can read active products"
   on public.products for select
   using (is_active = true or public.is_staff());
 
+drop policy if exists "Owner or Manager manages products" on public.products;
 create policy "Owner or Manager manages products"
   on public.products for all
   using (public.is_owner_or_manager())
@@ -82,10 +87,12 @@ create policy "Owner or Manager manages products"
 -- ============================================================================
 -- 5. Policies: inventory_items (IMEI)
 -- ============================================================================
+drop policy if exists "Staff can read inventory items" on public.inventory_items;
 create policy "Staff can read inventory items"
   on public.inventory_items for select
   using (public.is_staff());
 
+drop policy if exists "Owner or Manager manages inventory items" on public.inventory_items;
 create policy "Owner or Manager manages inventory items"
   on public.inventory_items for all
   using (public.is_owner_or_manager())
@@ -94,10 +101,12 @@ create policy "Owner or Manager manages inventory items"
 -- ============================================================================
 -- 6. Policies: orders & order_items
 -- ============================================================================
+drop policy if exists "Customers read own orders; staff read all" on public.orders;
 create policy "Customers read own orders; staff read all"
   on public.orders for select
   using (customer_id = auth.uid() or public.is_staff());
 
+drop policy if exists "Authenticated customers or cashiers create orders" on public.orders;
 create policy "Authenticated customers or cashiers create orders"
   on public.orders for insert
   with check (
@@ -105,11 +114,13 @@ create policy "Authenticated customers or cashiers create orders"
     or public.current_user_role() in ('OWNER', 'MANAGER', 'CASHIER')
   );
 
+drop policy if exists "Staff update orders" on public.orders;
 create policy "Staff update orders"
   on public.orders for update
   using (public.current_user_role() in ('OWNER', 'MANAGER', 'CASHIER'))
   with check (public.current_user_role() in ('OWNER', 'MANAGER', 'CASHIER'));
 
+drop policy if exists "Customers read own order items; staff read all" on public.order_items;
 create policy "Customers read own order items; staff read all"
   on public.order_items for select
   using (
@@ -119,6 +130,7 @@ create policy "Customers read own order items; staff read all"
     )
   );
 
+drop policy if exists "Customers or staff insert bounded order items" on public.order_items;
 create policy "Customers or staff insert bounded order items"
   on public.order_items for insert
   with check (
@@ -132,10 +144,12 @@ create policy "Customers or staff insert bounded order items"
 -- ============================================================================
 -- 7. Policies: repair_tickets
 -- ============================================================================
+drop policy if exists "Customers read own repair tickets; staff read all" on public.repair_tickets;
 create policy "Customers read own repair tickets; staff read all"
   on public.repair_tickets for select
   using (customer_id = auth.uid() or public.is_staff());
 
+drop policy if exists "Staff manage repair tickets" on public.repair_tickets;
 create policy "Staff manage repair tickets"
   on public.repair_tickets for all
   using (public.current_user_role() in ('OWNER', 'MANAGER', 'TECHNICIAN', 'CASHIER'))
@@ -144,11 +158,13 @@ create policy "Staff manage repair tickets"
 -- ============================================================================
 -- 8. Policies: ledger_entries, audit_logs, webhook_events
 -- ============================================================================
+drop policy if exists "Owner or Manager reads and writes ledger" on public.ledger_entries;
 create policy "Owner or Manager reads and writes ledger"
   on public.ledger_entries for all
   using (public.is_owner_or_manager())
   with check (public.is_owner_or_manager());
 
+drop policy if exists "Owner or Manager reads audit logs" on public.audit_logs;
 create policy "Owner or Manager reads audit logs"
   on public.audit_logs for select
   using (public.is_owner_or_manager());
@@ -170,14 +186,17 @@ on conflict (id) do update
 set file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
+drop policy if exists "Public read product images" on storage.objects;
 create policy "Public read product images"
   on storage.objects for select
   using (bucket_id = 'product-images');
 
+drop policy if exists "Owner or Manager uploads product images" on storage.objects;
 create policy "Owner or Manager uploads product images"
   on storage.objects for insert
   with check (bucket_id = 'product-images' and public.is_owner_or_manager());
 
+drop policy if exists "Owner or Manager deletes product images" on storage.objects;
 create policy "Owner or Manager deletes product images"
   on storage.objects for delete
   using (bucket_id = 'product-images' and public.is_owner_or_manager());

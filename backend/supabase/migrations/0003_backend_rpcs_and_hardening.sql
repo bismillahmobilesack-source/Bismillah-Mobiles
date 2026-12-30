@@ -10,6 +10,7 @@ drop policy if exists "Customers or staff insert bounded order items" on public.
 drop policy if exists "Owner or Manager reads and writes ledger" on public.ledger_entries;
 
 -- Customers/staff read via RLS; all mutations go through SECURITY DEFINER RPCs or Edge Functions
+drop policy if exists "Owner or Manager reads ledger only" on public.ledger_entries;
 create policy "Owner or Manager reads ledger only"
   on public.ledger_entries for select
   using (public.is_owner_or_manager());
@@ -380,10 +381,12 @@ set public = false,
     file_size_limit = excluded.file_size_limit,
     allowed_mime_types = excluded.allowed_mime_types;
 
+drop policy if exists "Staff read private repair photos" on storage.objects;
 create policy "Staff read private repair photos"
   on storage.objects for select
   using (bucket_id = 'repair-photos' and public.is_staff());
 
+drop policy if exists "Staff upload private repair photos" on storage.objects;
 create policy "Staff upload private repair photos"
   on storage.objects for insert
   with check (bucket_id = 'repair-photos' and public.is_staff());

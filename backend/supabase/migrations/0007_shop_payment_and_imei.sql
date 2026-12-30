@@ -13,6 +13,7 @@ create table if not exists public.shop_settings (
 
 alter table public.shop_settings enable row level security;
 
+drop policy if exists "Public can read shop payment settings" on public.shop_settings;
 create policy "Public can read shop payment settings"
   on public.shop_settings for select
   using (true);
