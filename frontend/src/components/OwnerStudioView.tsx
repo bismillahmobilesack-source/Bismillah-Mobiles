@@ -122,11 +122,9 @@ interface OwnerLedgerRow {
 
 export function OwnerStudioView() {
   // Hardened Staff Auth State
-  const [authMode, setAuthMode] = useState<'password' | 'otp_request' | 'otp_verify'>('password');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [otpToken, setOtpToken] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
@@ -389,64 +387,6 @@ export function OwnerStudioView() {
       const role = (profile?.role as UserRole) ?? 'CUSTOMER';
       setUserRole(role);
       setMfaLevel(aalData?.currentLevel ?? 'aal1');
-      if (STAFF_ROLES.includes(role)) {
-        loadOwnerData();
-      }
-    }
-  }
-
-  async function handleRequestStaffOtp(e: React.FormEvent) {
-    e.preventDefault();
-    if (isBotHoneypotTriggered(honeypot)) return;
-    const cleanEmail = sanitizeText(email, 254);
-    if (!isValidEmail(cleanEmail) || !supabase) {
-      setAuthError('Enter a valid staff email.');
-      return;
-    }
-
-    setAuthError(null);
-    setAuthInfo(null);
-    const { error } = await supabase.auth.signInWithOtp({
-      email: cleanEmail,
-      options: { shouldCreateUser: false }
-    });
-    if (error) {
-      setAuthError('Unable to send OTP. Ensure this email belongs to an existing staff account.');
-      return;
-    }
-    setAuthMode('otp_verify');
-    setAuthInfo(`Verification OTP sent to ${cleanEmail}.`);
-  }
-
-  async function handleVerifyStaffOtp(e: React.FormEvent) {
-    e.preventDefault();
-    if (isBotHoneypotTriggered(honeypot) || !supabase) return;
-    const cleanToken = otpToken.replace(/\D/g, '').trim();
-    if (cleanToken.length < 6) {
-      setAuthError('Enter the 6-digit OTP code.');
-      return;
-    }
-
-    setAuthError(null);
-    const { data, error } = await supabase.auth.verifyOtp({
-      email: sanitizeText(email, 254),
-      token: cleanToken,
-      type: 'email'
-    });
-    if (error) {
-      setAuthError('Invalid or expired OTP code.');
-      return;
-    }
-    clearLoginAttempts(OWNER_LOCKOUT_KEY);
-    if (data.user) {
-      setSessionEmail(data.user.email ?? null);
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', data.user.id)
-        .maybeSingle();
-      const role = (profile?.role as UserRole) ?? 'CUSTOMER';
-      setUserRole(role);
       if (STAFF_ROLES.includes(role)) {
         loadOwnerData();
       }
@@ -725,29 +665,6 @@ export function OwnerStudioView() {
             Restricted portal protected by Supabase Auth, RLS, rate limits, 15-min idle lock, and RBAC.
           </p>
 
-          <div className="auth-mode-tabs" role="tablist">
-            <button
-              type="button"
-              className={`cat-tab ${authMode === 'password' ? 'is-active' : ''}`}
-              onClick={() => {
-                setAuthMode('password');
-                setAuthError(null);
-              }}
-            >
-              Password Login
-            </button>
-            <button
-              type="button"
-              className={`cat-tab ${authMode !== 'password' ? 'is-active' : ''}`}
-              onClick={() => {
-                setAuthMode('otp_request');
-                setAuthError(null);
-              }}
-            >
-              Staff Email OTP
-            </button>
-          </div>
-
           <input
             type="text"
             name="website"
@@ -771,103 +688,58 @@ export function OwnerStudioView() {
           {authError && <p className="studio-error">{authError}</p>}
           {authInfo && <div className="auth-alert auth-alert--info">{authInfo}</div>}
 
-          {authMode === 'password' && (
-            <form onSubmit={handlePasswordSignIn} className="studio-auth-form">
-              <label className="auth-field">
-                <span>Staff Email</span>
-                <div className="input-with-icon">
-                  <Mail size={16} />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    autoComplete="email"
-                  />
-                </div>
-              </label>
-
-              <label className="auth-field">
-                <span>Password</span>
-                <div className="input-with-icon">
-                  <Lock size={16} />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    className="pw-eye-btn"
-                    onClick={() => setShowPassword((s) => !s)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </label>
-
-              <div className="pw-hint-row">
-                <KeyRound size={14} />
-                <span className="tabular-nums">
-                  {lockout.remainingAttempts} of {MAX_LOGIN_ATTEMPTS} login attempts left
-                </span>
+          <form onSubmit={handlePasswordSignIn} className="studio-auth-form">
+            <label className="auth-field">
+              <span>Staff Email</span>
+              <div className="input-with-icon">
+                <Mail size={16} />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                />
               </div>
+            </label>
 
-              <button
-                type="submit"
-                className="btn-paper-primary btn-full"
-                disabled={lockout.isLocked}
-              >
-                Sign In to Owner Studio
-              </button>
-            </form>
-          )}
+            <label className="auth-field">
+              <span>Password</span>
+              <div className="input-with-icon">
+                <Lock size={16} />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  className="pw-eye-btn"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </label>
 
-          {authMode === 'otp_request' && (
-            <form onSubmit={handleRequestStaffOtp} className="studio-auth-form">
-              <label className="auth-field">
-                <span>Registered Staff Email</span>
-                <div className="input-with-icon">
-                  <Mail size={16} />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
-              </label>
-              <button type="submit" className="btn-paper-primary btn-full">
-                Send Staff Verification OTP
-              </button>
-            </form>
-          )}
+            <div className="pw-hint-row">
+              <KeyRound size={14} />
+              <span className="tabular-nums">
+                {lockout.remainingAttempts} of {MAX_LOGIN_ATTEMPTS} login attempts left
+              </span>
+            </div>
 
-          {authMode === 'otp_verify' && (
-            <form onSubmit={handleVerifyStaffOtp} className="studio-auth-form">
-              <label className="auth-field">
-                <span>6-Digit Supabase OTP</span>
-                <div className="input-with-icon">
-                  <KeyRound size={16} />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={8}
-                    value={otpToken}
-                    onChange={(e) => setOtpToken(e.target.value)}
-                    className="tabular-nums"
-                    required
-                  />
-                </div>
-              </label>
-              <button type="submit" className="btn-paper-primary btn-full">
-                Verify OTP &amp; Open Studio
-              </button>
-            </form>
-          )}
+            <button
+              type="submit"
+              className="btn-paper-primary btn-full"
+              disabled={lockout.isLocked}
+            >
+              Sign In to Owner Studio
+            </button>
+          </form>
         </div>
       </div>
     );
