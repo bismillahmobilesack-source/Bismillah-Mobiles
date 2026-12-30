@@ -20,6 +20,7 @@ import {
   getLoginLockoutState,
   recordFailedLoginAttempt
 } from '../lib/authValidation';
+import { isValidEmail, isValidSku, sanitizeText } from '../lib/inputValidation';
 import type { Product, ProductCategory, UserRole } from '../types/database';
 
 const STAFF_ROLES: UserRole[] = ['OWNER', 'MANAGER', 'TECHNICIAN', 'CASHIER'];
@@ -176,6 +177,10 @@ export function OwnerStudioView() {
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
+    if (!isValidEmail(email)) {
+      setAuthError('Please enter a valid staff email.');
+      return;
+    }
     const currentLock = getLoginLockoutState();
     setLockout(currentLock);
     if (currentLock.isLocked) {
@@ -183,11 +188,11 @@ export function OwnerStudioView() {
       return;
     }
     if (!supabase) {
-      setAuthError('Supabase client is not configured. Check frontend/.env.');
+      setAuthError('Service unavailable.');
       return;
     }
     setAuthError(null);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email: sanitizeText(email, 254), password });
     if (error) {
       const nextLock = recordFailedLoginAttempt();
       setLockout(nextLock);
@@ -225,12 +230,14 @@ export function OwnerStudioView() {
     e.preventDefault();
     if (!supabase) return;
 
-    const cleanName = name.trim();
+    const cleanName = sanitizeText(name, 120);
+    const cleanSku = sanitizeText(sku, 32);
+    const cleanBrand = sanitizeText(brand, 60) || 'Generic';
     const numPrice = Number(price);
     const numStock = Number(stockQty);
 
-    if (cleanName.length < 2 || !Number.isFinite(numPrice) || numPrice < 0) {
-      setUploadStatus('Enter a valid product name and price.');
+    if (cleanName.length < 2 || !isValidSku(cleanSku) || !Number.isFinite(numPrice) || numPrice < 0 || numPrice > 1000000) {
+      setUploadStatus('Enter a valid product name, SKU (letters/numbers/-/_), and price.');
       return;
     }
 
@@ -238,13 +245,13 @@ export function OwnerStudioView() {
     setUploadStatus(null);
 
     try {
-      const specsObj = specNote.trim() ? { Details: specNote.trim() } : {};
+      const specsObj = specNote.trim() ? { Details: sanitizeText(specNote, 180) } : {};
       const formData = new FormData();
-      formData.append('sku', sku.trim());
+      formData.append('sku', cleanSku);
       formData.append('name', cleanName);
       formData.append('category', category);
       formData.append('sub_category', subCategory);
-      formData.append('brand', brand.trim() || 'Generic');
+      formData.append('brand', cleanBrand);
       formData.append('price', String(numPrice));
       formData.append('stock_qty', String(Math.max(0, Math.floor(numStock))));
       formData.append('specs', JSON.stringify(specsObj));
@@ -262,11 +269,11 @@ export function OwnerStudioView() {
         );
       } else {
         const { error: rpcErr } = await supabase.rpc('upsert_owner_product', {
-          p_sku: sku.trim(),
+          p_sku: cleanSku,
           p_name: cleanName,
           p_category: category,
           p_sub_category: subCategory,
-          p_brand: brand.trim() || 'Generic',
+          p_brand: cleanBrand,
           p_price: numPrice,
           p_stock_qty: Math.max(0, Math.floor(numStock)),
           p_specs: specsObj,

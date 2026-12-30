@@ -24,6 +24,7 @@ import {
   updateCartItemQuantity
 } from '../lib/cart';
 import type { CustomerSessionInfo } from '../App';
+import { isValidAddress, isValidEmail, isValidPhone, sanitizeText } from '../lib/inputValidation';
 import type {
   CartItem,
   PaymentMethod,
@@ -173,18 +174,18 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
       return;
     }
 
-    const cleanName = customerName.trim();
-    const cleanEmail = customerEmail.trim();
-    const cleanPhone = customerPhone.trim();
-    const cleanAddress = deliveryAddress.trim();
+    const cleanName = sanitizeText(customerName, 100);
+    const cleanEmail = sanitizeText(customerEmail, 254);
+    const cleanPhone = sanitizeText(customerPhone, 20);
+    const cleanAddress = sanitizeText(deliveryAddress, 400);
 
     if (
       cleanName.length < 2 ||
-      !cleanEmail.includes('@') ||
-      cleanPhone.replace(/\D/g, '').length < 10 ||
-      cleanAddress.length < 8
+      !isValidEmail(cleanEmail) ||
+      !isValidPhone(cleanPhone) ||
+      !isValidAddress(cleanAddress)
     ) {
-      setCheckoutStatus('Name, Email ID, 10-digit Mobile Number, and Address are all compulsory.');
+      setCheckoutStatus('Valid Name, Email ID, 10-digit Mobile Number, and Address are all compulsory.');
       return;
     }
 

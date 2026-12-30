@@ -19,6 +19,12 @@ import {
   getLoginLockoutState,
   recordFailedLoginAttempt
 } from '../lib/authValidation';
+import {
+  isBotHoneypotTriggered,
+  isValidEmail,
+  isValidPhone,
+  sanitizeText
+} from '../lib/inputValidation';
 
 interface CustomerAuthPanelProps {
   isOpen: boolean;
@@ -38,6 +44,7 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -77,12 +84,17 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
       options: { redirectTo: window.location.origin }
     });
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg('Unable to start social sign-in. Please verify the provider is enabled or use Email OTP.');
     }
   }
 
   async function handlePasswordSignIn(e: React.FormEvent) {
     e.preventDefault();
+    if (isBotHoneypotTriggered(honeypot)) return;
+    if (!isValidEmail(email)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
     const currentLock = getLoginLockoutState();
     setLockout(currentLock);
     if (currentLock.isLocked) {
@@ -128,16 +140,20 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
   async function handlePasswordSignUp(e: React.FormEvent) {
     e.preventDefault();
+    if (isBotHoneypotTriggered(honeypot)) return;
+    const cleanName = sanitizeText(fullName, 100);
+    const cleanEmail = sanitizeText(email, 254);
+    const cleanPhone = sanitizeText(phone, 20);
     if (!policy.isValid) {
       setErrorMsg('Please meet all password requirements shown below the password field.');
       return;
     }
-    if (!fullName.trim() || phone.replace(/\D/g, '').length < 10) {
-      setErrorMsg('Please provide your full name and a valid 10-digit mobile number.');
+    if (cleanName.length < 2 || !isValidEmail(cleanEmail) || !isValidPhone(cleanPhone)) {
+      setErrorMsg('Please provide your full name, valid email, and a 10-digit mobile number.');
       return;
     }
     if (!supabase) {
-      setErrorMsg('Supabase is not configured.');
+      setErrorMsg('Service unavailable. Please try again later.');
       return;
     }
 
@@ -147,18 +163,18 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
     try {
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: cleanEmail,
         password,
         options: {
           data: {
-            full_name: fullName.trim(),
-            phone: phone.trim()
+            full_name: cleanName,
+            phone: cleanPhone
           }
         }
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg('Unable to create account with those details. Please try signing in or using Email OTP.');
         return;
       }
 
@@ -178,8 +194,14 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
   async function handleRequestEmailOtp(e: React.FormEvent) {
     e.preventDefault();
+    if (isBotHoneypotTriggered(honeypot)) return;
+    const cleanEmail = sanitizeText(email, 254);
+    if (!isValidEmail(cleanEmail)) {
+      setErrorMsg('Please enter a valid email address.');
+      return;
+    }
     if (!supabase) {
-      setErrorMsg('Supabase is not configured.');
+      setErrorMsg('Service unavailable. Please try again later.');
       return;
     }
     setSubmitting(true);
@@ -188,21 +210,21 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
     try {
       const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
+        email: cleanEmail,
         options: {
           shouldCreateUser: true,
-          data: fullName.trim() ? { full_name: fullName.trim(), phone: phone.trim() } : undefined
+          data: fullName.trim() ? { full_name: sanitizeText(fullName, 100), phone: sanitizeText(phone, 20) } : undefined
         }
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg('Unable to send OTP right now. Please wait a minute and try again.');
         return;
       }
 
       setOtpType('email');
       setMode('otp_verify');
-      setInfoMsg(`Supabase OTP sent to ${email.trim()}. Enter the 6-digit code to verify.`);
+      setInfoMsg(`Supabase OTP sent to ${cleanEmail}. Enter the 6-digit code to verify.`);
     } finally {
       setSubmitting(false);
     }
@@ -210,11 +232,11 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!supabase) return;
+    if (isBotHoneypotTriggered(honeypot) || !supabase) return;
 
-    const cleanToken = otpCode.trim();
+    const cleanToken = otpCode.replace(/\D/g, '').trim();
     if (cleanToken.length < 6) {
-      setErrorMsg('Please enter the 6-digit verification OTP from Supabase.');
+      setErrorMsg('Please enter the 6-digit verification OTP.');
       return;
     }
 
@@ -223,13 +245,13 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
     try {
       const { error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
+        email: sanitizeText(email, 254),
         token: cleanToken,
         type: otpType
       });
 
       if (error) {
-        setErrorMsg(error.message);
+        setErrorMsg('Invalid or expired OTP code. Please check or request a new code.');
         return;
       }
 
@@ -242,20 +264,20 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
   }
 
   async function handleResendOtp() {
-    if (!supabase || !email.trim()) return;
+    if (!supabase || !isValidEmail(email)) return;
     setErrorMsg(null);
     setInfoMsg(null);
 
     if (otpType === 'signup') {
       const { error } = await supabase.auth.resend({
         type: 'signup',
-        email: email.trim()
+        email: sanitizeText(email, 254)
       });
-      if (error) setErrorMsg(error.message);
+      if (error) setErrorMsg('Please wait before requesting another OTP.');
       else setInfoMsg('A fresh signup verification OTP was sent.');
     } else {
-      const { error } = await supabase.auth.signInWithOtp({ email: email.trim() });
-      if (error) setErrorMsg(error.message);
+      const { error } = await supabase.auth.signInWithOtp({ email: sanitizeText(email, 254) });
+      if (error) setErrorMsg('Please wait before requesting another OTP.');
       else setInfoMsg('A fresh login OTP was sent.');
     }
   }
@@ -277,6 +299,18 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
             <X size={18} />
           </button>
         </div>
+
+        {/* Bot Honeypot Field (invisible to real users) */}
+        <input
+          type="text"
+          name="website"
+          value={honeypot}
+          onChange={(e) => setHoneypot(e.target.value)}
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+        />
 
         {/* Google & Apple (iOS) OAuth Buttons */}
         <div className="oauth-stack">
