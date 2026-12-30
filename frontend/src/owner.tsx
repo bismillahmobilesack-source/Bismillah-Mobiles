@@ -9,15 +9,13 @@ function OwnerApp() {
     <div className="app-root">
       <header className="editorial-navbar">
         <div className="container editorial-navbar-inner">
-          <a href="/owner.html" className="editorial-brand">
+          <div className="editorial-brand">
             <span className="brand-dot" aria-hidden="true" />
             <span className="brand-title">{SHOP_INFO.name}</span>
-            <span className="brand-city">Owner Studio</span>
-          </a>
+            <span className="brand-city">Owner Portal · Restricted</span>
+          </div>
 
-          <a href="/" className="btn-paper-secondary">
-            Customer Storefront ↗
-          </a>
+          <span className="db-status-pill">Staff RBAC + RLS Protected</span>
         </div>
       </header>
 
@@ -27,7 +25,7 @@ function OwnerApp() {
 
       <footer className="editorial-footer">
         <div className="container editorial-footer-inner">
-          <strong>{SHOP_INFO.name} · Staff &amp; Accounting Workbench</strong>
+          <strong>{SHOP_INFO.name} · Private Owner &amp; Accounting Studio</strong>
           <span className="tabular-nums">{SHOP_INFO.address}</span>
         </div>
       </footer>
