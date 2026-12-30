@@ -26,7 +26,8 @@ export function evaluatePasswordPolicy(password: string): PasswordPolicyResult {
 
 export const MAX_LOGIN_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MS = 2 * 60 * 1000;
-const STORAGE_KEY = 'bm_customer_login_attempts_v1';
+export const CUSTOMER_LOCKOUT_KEY = 'bm_customer_login_attempts_v1';
+export const OWNER_LOCKOUT_KEY = 'bm_owner_login_attempts_v1';
 
 export interface LoginLockoutState {
   attempts: number;
@@ -35,9 +36,12 @@ export interface LoginLockoutState {
   isLocked: boolean;
 }
 
-export function getLoginLockoutState(now = Date.now()): LoginLockoutState {
+export function getLoginLockoutState(
+  now = Date.now(),
+  storageKey = CUSTOMER_LOCKOUT_KEY
+): LoginLockoutState {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) {
       return { attempts: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS, lockedUntil: null, isLocked: false };
     }
@@ -52,7 +56,7 @@ export function getLoginLockoutState(now = Date.now()): LoginLockoutState {
       };
     }
     if (lockedUntil && lockedUntil <= now) {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
       return { attempts: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS, lockedUntil: null, isLocked: false };
     }
     const attempts = Math.max(0, Number(parsed.attempts ?? 0));
@@ -67,8 +71,11 @@ export function getLoginLockoutState(now = Date.now()): LoginLockoutState {
   }
 }
 
-export function recordFailedLoginAttempt(now = Date.now()): LoginLockoutState {
-  const current = getLoginLockoutState(now);
+export function recordFailedLoginAttempt(
+  now = Date.now(),
+  storageKey = CUSTOMER_LOCKOUT_KEY
+): LoginLockoutState {
+  const current = getLoginLockoutState(now, storageKey);
   if (current.isLocked) return current;
 
   const nextAttempts = current.attempts + 1;
@@ -76,7 +83,7 @@ export function recordFailedLoginAttempt(now = Date.now()): LoginLockoutState {
 
   try {
     window.localStorage.setItem(
-      STORAGE_KEY,
+      storageKey,
       JSON.stringify({ attempts: nextAttempts, lockedUntil })
     );
   } catch {
@@ -91,9 +98,9 @@ export function recordFailedLoginAttempt(now = Date.now()): LoginLockoutState {
   };
 }
 
-export function clearLoginAttempts(): void {
+export function clearLoginAttempts(storageKey = CUSTOMER_LOCKOUT_KEY): void {
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(storageKey);
   } catch {
     // Ignore
   }
