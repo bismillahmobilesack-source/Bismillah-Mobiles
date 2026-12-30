@@ -1414,3 +1414,104 @@ button, input, select {
   color: var(--forest);
   text-decoration: underline;
 }
+
+/* ==========================================================================
+   GPay / UPI QR Payment Panel
+   ========================================================================== */
+.upi-pay-box {
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.upi-pay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.upi-pay-head h4 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.upi-qr-and-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: center;
+}
+
+@media (min-width: 520px) {
+  .upi-qr-and-actions {
+    grid-template-columns: auto 1fr;
+  }
+}
+
+.upi-qr-frame {
+  padding: 10px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.upi-qr-img {
+  width: 156px;
+  height: 156px;
+  display: block;
+}
+
+.upi-id-caption {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--forest);
+}
+
+.upi-qr-placeholder {
+  width: 156px;
+  height: 156px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px dashed var(--hairline);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+}
+
+.upi-tap-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upi-note {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.upi-utr-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upi-utr-form input {
+  flex: 1;
+  min-width: 180px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--card);
+}

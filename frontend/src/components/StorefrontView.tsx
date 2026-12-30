@@ -25,6 +25,7 @@ import {
 } from '../lib/cart';
 import type { CustomerSessionInfo } from '../App';
 import { isValidAddress, isValidEmail, isValidPhone, sanitizeText } from '../lib/inputValidation';
+import { UpiPaymentPanel } from './UpiPaymentPanel';
 import type {
   CartItem,
   PaymentMethod,
@@ -65,9 +66,14 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
   const [deliveryLng, setDeliveryLng] = useState<number | null>(null);
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pay_in_store');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [checkoutStatus, setCheckoutStatus] = useState<string | null>(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [shopUpiId, setShopUpiId] = useState<string | null>(
+    ((import.meta.env.VITE_SHOP_UPI_ID as string | undefined) || '').trim() || null
+  );
+  const [shopUpiMerchant, setShopUpiMerchant] = useState('Bismilah Mobiles');
+  const [pendingUpiOrder, setPendingUpiOrder] = useState<{ orderNumber: string; amount: number } | null>(null);
 
   useEffect(() => {
     if (!customer) return;
@@ -85,15 +91,28 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
     let cancelled = false;
     async function fetchCatalog() {
       if (!supabase) return;
-      const { data, error } = await supabase
-        .from('products')
-        .select('id, sku, name, category, brand, specs, price, stock_qty, is_serialized, image_url, is_active')
-        .eq('is_active', true)
-        .order('created_at', { ascending: false });
+      const [{ data, error }, { data: settingsData }] = await Promise.all([
+        supabase
+          .from('products')
+          .select('id, sku, name, category, brand, specs, price, stock_qty, is_serialized, image_url, is_active')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('shop_settings')
+          .select('upi_id, upi_merchant_name')
+          .eq('id', 'default')
+          .maybeSingle()
+      ]);
 
       if (!cancelled && !error && data && data.length > 0) {
         setProducts(data as Product[]);
         setUsingLiveDb(true);
+      }
+      if (!cancelled && settingsData?.upi_id) {
+        setShopUpiId(settingsData.upi_id);
+        if (settingsData.upi_merchant_name) {
+          setShopUpiMerchant(settingsData.upi_merchant_name);
+        }
       }
     }
     fetchCatalog();
@@ -249,14 +268,28 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
       }
 
       setCheckoutStatus(
-        `Order ${orderNumber} placed (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}. Delivery/Pickup details saved.`
+        `Order ${orderNumber} placed (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}.`
       );
+      if (paymentMethod === 'upi') {
+        setPendingUpiOrder({ orderNumber, amount: finalTotal });
+      } else {
+        setPendingUpiOrder(null);
+      }
       setCart([]);
     } catch {
       setCheckoutStatus('Unable to submit order right now. Please call 8838269366 / 8110892313.');
     } finally {
       setSubmittingOrder(false);
     }
+  }
+
+  async function handleSubmitOrderUtr(orderNumber: string, utr: string): Promise<boolean> {
+    if (!supabase) return false;
+    const { error } = await supabase.rpc('submit_order_upi_ref', {
+      p_order_number: orderNumber,
+      p_upi_ref: utr
+    });
+    return !error;
   }
 
   async function handleTrackerLookup(e: React.FormEvent) {
@@ -588,9 +621,9 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
                   aria-label="Payment method"
                 >
+                  <option value="upi">GPay / UPI (QR &amp; Instant Tap-to-Pay)</option>
                   <option value="pay_in_store">Pay in Store (Pickup)</option>
-                  <option value="upi">UPI at Counter</option>
-                  <option value="cash">Cash on Pickup</option>
+                  <option value="cash">Cash on Delivery / Pickup</option>
                 </select>
 
                 <button
@@ -612,6 +645,16 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
                   </p>
                 )}
               </form>
+
+              {pendingUpiOrder && (
+                <UpiPaymentPanel
+                  orderNumber={pendingUpiOrder.orderNumber}
+                  amount={pendingUpiOrder.amount}
+                  upiId={shopUpiId}
+                  merchantName={shopUpiMerchant}
+                  onSubmitUtr={handleSubmitOrderUtr}
+                />
+              )}
             </aside>
           </div>
         </div>

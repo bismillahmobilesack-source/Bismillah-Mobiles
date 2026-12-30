@@ -35,6 +35,8 @@ import {
   isValidSku,
   sanitizeText
 } from '../lib/inputValidation';
+import { isValidUpiId } from '../lib/upi';
+import { UpiPaymentPanel } from './UpiPaymentPanel';
 import type { PaymentMethod, Product, ProductCategory, RepairStatus, UserRole } from '../types/database';
 
 const STAFF_ROLES: UserRole[] = ['OWNER', 'MANAGER', 'TECHNICIAN', 'CASHIER'];
@@ -196,20 +198,35 @@ export function OwnerStudioView() {
   const [ledUdhaar, setLedUdhaar] = useState('0');
   const [ledNotes, setLedNotes] = useState('');
 
+  // Shop GPay / UPI Payment Settings
+  const [upiIdInput, setUpiIdInput] = useState(
+    ((import.meta.env.VITE_SHOP_UPI_ID as string | undefined) || '').trim()
+  );
+  const [upiMerchantInput, setUpiMerchantInput] = useState('Bismilah Mobiles');
+
+  // Serialized IMEI Stock Entry
+  const [imeiProductId, setImeiProductId] = useState('');
+  const [imei1, setImei1] = useState('');
+  const [imei2, setImei2] = useState('');
+  const [serialNum, setSerialNum] = useState('');
+
   const loadOwnerData = useCallback(async () => {
     if (!supabase) return;
-    const [{ data: prodData }, { data: metricsData }, { data: opsData }] = await Promise.all([
-      supabase
-        .from('products')
-        .select('id, sku, name, category, sub_category, brand, specs, price, stock_qty, is_serialized, image_url, is_active')
-        .order('category', { ascending: true })
-        .order('created_at', { ascending: false }),
-      supabase.rpc('get_owner_dashboard_metrics'),
-      supabase.rpc('get_owner_operations_feed')
-    ]);
+    const [{ data: prodData }, { data: metricsData }, { data: opsData }, { data: settingsData }] =
+      await Promise.all([
+        supabase
+          .from('products')
+          .select('id, sku, name, category, sub_category, brand, specs, price, stock_qty, is_serialized, image_url, is_active')
+          .order('category', { ascending: true })
+          .order('created_at', { ascending: false }),
+        supabase.rpc('get_owner_dashboard_metrics'),
+        supabase.rpc('get_owner_operations_feed'),
+        supabase.from('shop_settings').select('upi_id, upi_merchant_name').eq('id', 'default').maybeSingle()
+      ]);
 
     if (prodData && prodData.length > 0) {
       setProducts(prodData as Product[]);
+      if (!imeiProductId) setImeiProductId(prodData[0].id);
     }
     if (metricsData && typeof metricsData === 'object') {
       setMetrics(metricsData as DashboardMetrics);
@@ -224,7 +241,11 @@ export function OwnerStudioView() {
       setRepairs(feed.repairs ?? []);
       setLedgerRows(feed.ledger ?? []);
     }
-  }, []);
+    if (settingsData?.upi_id) {
+      setUpiIdInput(settingsData.upi_id);
+      if (settingsData.upi_merchant_name) setUpiMerchantInput(settingsData.upi_merchant_name);
+    }
+  }, [imeiProductId]);
 
   const handleSignOut = useCallback(async () => {
     if (!supabase) return;
@@ -600,6 +621,50 @@ export function OwnerStudioView() {
     setLedNotes('');
     setOpsStatus('Invoice / ledger entry posted and audited.');
     await loadOwnerData();
+  }
+
+  async function handleSaveUpiSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    const cleanUpi = sanitizeText(upiIdInput, 100);
+    if (cleanUpi && !isValidUpiId(cleanUpi)) {
+      setOpsStatus('Enter a valid UPI ID (example: yourname@okicici or 8838269366@ybl).');
+      return;
+    }
+    const { error } = await supabase.rpc('update_shop_upi_settings', {
+      p_upi_id: cleanUpi,
+      p_merchant_name: sanitizeText(upiMerchantInput, 80) || 'Bismilah Mobiles'
+    });
+    if (error) {
+      setOpsStatus('Unable to save shop UPI ID (OWNER/MANAGER role required).');
+      return;
+    }
+    setOpsStatus('Shop GPay / UPI QR settings saved and live on Customer Storefront.');
+    await loadOwnerData();
+  }
+
+  async function handleAddImeiStock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabase || !imeiProductId) return;
+    if (!imei1.trim() && !serialNum.trim()) {
+      setOpsStatus('Enter IMEI-1 or Serial Number.');
+      return;
+    }
+    const { error } = await supabase.rpc('upsert_inventory_imei', {
+      p_product_id: imeiProductId,
+      p_imei_1: sanitizeText(imei1, 24) || null,
+      p_imei_2: sanitizeText(imei2, 24) || null,
+      p_serial_number: sanitizeText(serialNum, 40) || null,
+      p_status: 'in_stock'
+    });
+    if (error) {
+      setOpsStatus('Unable to save IMEI row (check duplicate IMEI or staff permissions).');
+      return;
+    }
+    setImei1('');
+    setImei2('');
+    setSerialNum('');
+    setOpsStatus('Serialized IMEI item saved to inventory_items.');
   }
 
   async function handleRunAiInsights(e: React.FormEvent) {
@@ -1162,6 +1227,36 @@ export function OwnerStudioView() {
                 </div>
               </div>
             ))}
+
+            {/* Serialized IMEI / Stock Entry Form */}
+            <form onSubmit={handleAddImeiStock} className="ops-form-card">
+              <h3>Register Serialized / IMEI Stock Row</h3>
+              <div className="upload-fields-grid">
+                <label className="auth-field">
+                  <span>Select Product *</span>
+                  <select value={imeiProductId} onChange={(e) => setImeiProductId(e.target.value)}>
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.sku} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="auth-field">
+                  <span>IMEI 1</span>
+                  <input type="text" value={imei1} onChange={(e) => setImei1(e.target.value)} placeholder="15-digit IMEI 1" className="tabular-nums" />
+                </label>
+                <label className="auth-field">
+                  <span>IMEI 2 (Optional)</span>
+                  <input type="text" value={imei2} onChange={(e) => setImei2(e.target.value)} placeholder="15-digit IMEI 2" className="tabular-nums" />
+                </label>
+                <label className="auth-field">
+                  <span>Serial Number (Optional)</span>
+                  <input type="text" value={serialNum} onChange={(e) => setSerialNum(e.target.value)} placeholder="S/N" className="tabular-nums" />
+                </label>
+              </div>
+              <button type="submit" className="btn-paper-primary">Save IMEI Row</button>
+            </form>
           </div>
         )}
 
@@ -1169,6 +1264,42 @@ export function OwnerStudioView() {
         {activeTab === 'repairs' && (
           <div className="ops-stack">
             {opsStatus && <p className="status-feedback">{opsStatus}</p>}
+
+            {/* Shop GPay / UPI QR Settings */}
+            <div className="ops-forms-grid">
+              <form onSubmit={handleSaveUpiSettings} className="ops-form-card">
+                <h3>GPay / UPI Instant Payment Setup</h3>
+                <p className="studio-muted">
+                  Add your shop UPI ID so customers get an instant GPay tap-to-pay button &amp; QR code at checkout.
+                </p>
+                <label className="auth-field">
+                  <span>Shop UPI ID (GPay / PhonePe / Paytm)</span>
+                  <input
+                    type="text"
+                    value={upiIdInput}
+                    onChange={(e) => setUpiIdInput(e.target.value)}
+                    placeholder="e.g. bismilah@okaxis or 8838269366@ybl"
+                  />
+                </label>
+                <label className="auth-field">
+                  <span>Display Payee Name</span>
+                  <input
+                    type="text"
+                    value={upiMerchantInput}
+                    onChange={(e) => setUpiMerchantInput(e.target.value)}
+                    placeholder="Bismilah Mobiles"
+                  />
+                </label>
+                <button type="submit" className="btn-paper-primary">Save Shop GPay / UPI ID</button>
+              </form>
+
+              <UpiPaymentPanel
+                orderNumber="STORE-QR"
+                amount={100}
+                upiId={upiIdInput || null}
+                merchantName={upiMerchantInput}
+              />
+            </div>
 
             {/* Live Customer Orders from Storefront */}
             <section className="ops-section">
