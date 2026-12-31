@@ -203,18 +203,23 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
     setLocationNote('Tracking your live location...');
 
     try {
-      const { lat, lng } = await requestBrowserPosition();
+      const { lat, lng, accuracy } = await requestBrowserPosition();
       setDeliveryLat(lat);
       setDeliveryLng(lng);
       setLocationNote('Coordinates found. Looking up street address...');
 
+      const accMeters = Math.round(accuracy);
       const resolvedAddress = await reverseGeocodeCoords(lat, lng);
       if (resolvedAddress) {
         setDeliveryAddress(resolvedAddress);
-        setLocationNote(`Live location captured (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
+        setLocationNote(
+          accMeters <= 100
+            ? `Live GPS locked (±${accMeters}m accuracy).`
+            : `Approximate network location (±${accMeters}m). Move near open sky and tap Track Live Location again, or verify GPS Pin.`
+        );
       } else {
         setDeliveryAddress(formatFallbackCoordsAddress(lat, lng));
-        setLocationNote('GPS coordinates captured. Please add your door/street details above.');
+        setLocationNote(`GPS coordinates captured (±${accMeters}m). Please add your door/street details above.`);
       }
     } catch (err) {
       if (err instanceof LocationError) {
@@ -256,63 +261,105 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
     setCheckoutStatus(null);
 
     try {
+      if (!supabase) {
+        setCheckoutStatus('Store database is currently unreachable. Please call 8838269366 / 8110892313.');
+        return;
+      }
+
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      let resolvedItems = cart.map((item) => ({
+        product_id: item.product.id,
+        sku: item.product.sku,
+        quantity: item.quantity
+      }));
+
+      // If any cart item came from cached starter showcase IDs, resolve live UUIDs by SKU
+      if (!usingLiveDb || resolvedItems.some((item) => !uuidRegex.test(item.product_id))) {
+        const skus = resolvedItems.map((i) => i.sku);
+        const { data: liveRows, error: skuErr } = await supabase
+          .from('products')
+          .select('id, sku')
+          .in('sku', skus)
+          .eq('is_active', true);
+
+        if (skuErr || !liveRows || liveRows.length === 0) {
+          setCheckoutStatus('Unable to sync selected items with shop inventory. Refresh and try again.');
+          return;
+        }
+        const skuMap = new Map(liveRows.map((row: { id: string; sku: string }) => [row.sku, row.id]));
+        const mapped = resolvedItems.map((i) => ({
+          product_id: uuidRegex.test(i.product_id) ? i.product_id : skuMap.get(i.sku) ?? '',
+          quantity: i.quantity
+        }));
+        if (mapped.some((i) => !uuidRegex.test(i.product_id))) {
+          setCheckoutStatus('One or more items are not synced in live shop stock yet. Refresh and retry.');
+          return;
+        }
+        resolvedItems = mapped.map((i) => ({ ...i, sku: '' }));
+        setUsingLiveDb(true);
+      }
+
       const idempotencyKey =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
           : `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
-      let orderNumber = `BM-${Date.now().toString().slice(-6)}`;
+      const itemsPayload = resolvedItems.map((item) => ({
+        product_id: item.product_id,
+        quantity: item.quantity
+      }));
+
+      let orderNumber = '';
       let finalTotal = totals.total;
 
-      if (supabase && usingLiveDb) {
-        const itemsPayload = cart.map((item) => ({
-          product_id: item.product.id,
-          quantity: item.quantity
-        }));
-
-        const { data: fnData, error: fnErr } = await supabase.functions.invoke('checkout-order', {
-          headers: { 'Idempotency-Key': idempotencyKey },
-          body: {
-            customer_name: cleanName,
-            customer_email: cleanEmail,
-            customer_phone: cleanPhone,
-            delivery_address: cleanAddress,
-            delivery_lat: deliveryLat,
-            delivery_lng: deliveryLng,
-            payment_method: paymentMethod,
-            items: itemsPayload
-          }
-        });
-
-        if (!fnErr && fnData?.order_number) {
-          orderNumber = fnData.order_number;
-          finalTotal = Number(fnData.total_amount ?? totals.total);
-        } else {
-          const { data: rpcData, error: rpcErr } = await supabase.rpc('checkout_order', {
-            p_idempotency_key: idempotencyKey,
-            p_customer_name: cleanName,
-            p_customer_phone: cleanPhone,
-            p_customer_email: cleanEmail,
-            p_delivery_address: cleanAddress,
-            p_delivery_lat: deliveryLat,
-            p_delivery_lng: deliveryLng,
-            p_payment_method: paymentMethod,
-            p_items: itemsPayload,
-            p_tax_rate: 0
-          });
-          if (rpcErr) {
-            setCheckoutStatus('Unable to complete checkout. Please verify stock or call 8838269366.');
-            return;
-          }
-          if (rpcData?.order_number) {
-            orderNumber = rpcData.order_number;
-            finalTotal = Number(rpcData.total_amount ?? totals.total);
-          }
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('checkout-order', {
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: {
+          customer_name: cleanName,
+          customer_email: cleanEmail,
+          customer_phone: cleanPhone,
+          delivery_address: cleanAddress,
+          delivery_lat: deliveryLat,
+          delivery_lng: deliveryLng,
+          payment_method: paymentMethod,
+          items: itemsPayload
         }
+      });
+
+      if (!fnErr && fnData?.order_number) {
+        orderNumber = fnData.order_number;
+        finalTotal = Number(fnData.total_amount ?? totals.total);
+      } else {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('checkout_order', {
+          p_idempotency_key: idempotencyKey,
+          p_customer_name: cleanName,
+          p_customer_phone: cleanPhone,
+          p_customer_email: cleanEmail,
+          p_delivery_address: cleanAddress,
+          p_delivery_lat: deliveryLat,
+          p_delivery_lng: deliveryLng,
+          p_payment_method: paymentMethod,
+          p_items: itemsPayload,
+          p_tax_rate: 0
+        });
+        if (rpcErr || !rpcData?.order_number) {
+          setCheckoutStatus(
+            `Unable to save order to shop database (${rpcErr?.message ?? 'verify stock or sign in again'}).`
+          );
+          return;
+        }
+        orderNumber = rpcData.order_number;
+        finalTotal = Number(rpcData.total_amount ?? totals.total);
+      }
+
+      try {
+        window.sessionStorage.removeItem(CATALOG_CACHE_KEY);
+      } catch {
+        // Ignore storage errors
       }
 
       setCheckoutStatus(
-        `Order ${orderNumber} placed (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}.`
+        `Order ${orderNumber} saved (${paymentMethod.replace(/_/g, ' ').toUpperCase()}) for ${formatINR(finalTotal)}.`
       );
       if (paymentMethod === 'upi') {
         setPendingUpiOrder({ orderNumber, amount: finalTotal });

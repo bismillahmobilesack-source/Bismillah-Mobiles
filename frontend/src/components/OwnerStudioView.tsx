@@ -81,6 +81,12 @@ interface DashboardMetrics {
   open_repairs: number;
 }
 
+interface OwnerOrderItemRow {
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+}
+
 interface OwnerOrderRow {
   id: string;
   order_number: string;
@@ -93,7 +99,9 @@ interface OwnerOrderRow {
   status: string;
   payment_method: string;
   payment_status: string;
+  payment_ref?: string | null;
   total_amount: number;
+  items?: OwnerOrderItemRow[];
 }
 
 interface OwnerRepairRow {
@@ -295,6 +303,22 @@ export function OwnerStudioView() {
       events.forEach((ev) => window.removeEventListener(ev, resetTimer));
     };
   }, [sessionEmail, handleSignOut]);
+
+  // Auto-refresh live orders, repairs & metrics every 25s and when tab gains focus
+  useEffect(() => {
+    if (!sessionEmail || !userRole || !STAFF_ROLES.includes(userRole)) return;
+    const intervalId = window.setInterval(() => {
+      loadOwnerData();
+    }, 25000);
+    const onFocus = () => {
+      loadOwnerData();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [sessionEmail, userRole, loadOwnerData]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1219,7 +1243,17 @@ export function OwnerStudioView() {
                     <tbody>
                       {orders.map((ord) => (
                         <tr key={ord.id}>
-                          <td className="tabular-nums"><strong>{ord.order_number}</strong></td>
+                          <td className="tabular-nums">
+                            <strong>{ord.order_number}</strong>
+                            {ord.items && ord.items.length > 0 && (
+                              <span className="row-brand">
+                                {ord.items.map((it) => `${it.quantity}× ${it.product_name}`).join(', ')}
+                              </span>
+                            )}
+                            {ord.payment_ref && (
+                              <span className="row-brand tabular-nums">UTR: {ord.payment_ref}</span>
+                            )}
+                          </td>
                           <td>
                             <strong>{ord.customer_name}</strong>
                             <span className="row-brand tabular-nums">{ord.customer_phone} · {ord.customer_email ?? '—'}</span>

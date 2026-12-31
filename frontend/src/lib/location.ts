@@ -14,6 +14,12 @@ export class LocationError extends Error {
   }
 }
 
+export interface BrowserCoordinates {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
 export function formatFallbackCoordsAddress(lat: number, lng: number): string {
   return `GPS Location: ${lat.toFixed(5)}, ${lng.toFixed(5)} (Please add door no. / street)`;
 }
@@ -49,8 +55,8 @@ interface BigDataCloudResponse {
 }
 
 /**
- * Resolves GPS coordinates into a street/locality string using Nominatim first
- * and BigDataCloud client reverse-geocoding as a CORS-safe fallback.
+ * Resolves GPS coordinates into a street/locality string using Nominatim (zoom=18)
+ * first and BigDataCloud client reverse-geocoding as a CORS-safe fallback.
  */
 export async function reverseGeocodeCoords(
   lat: number,
@@ -58,7 +64,7 @@ export async function reverseGeocodeCoords(
   fetchFn: typeof fetch = globalThis.fetch
 ): Promise<string | null> {
   const nominatimUrl =
-    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
+    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`;
   const nominatim = (await fetchJsonWithTimeout(nominatimUrl, fetchFn)) as
     | { display_name?: string }
     | null;
@@ -127,10 +133,71 @@ function mapPositionError(err: unknown): LocationError {
 }
 
 /**
- * Attempts high-accuracy GPS first, then automatically falls back to standard
- * network/Wi-Fi positioning so laptops and indoor phones succeed reliably.
+ * Picks the lowest-accuracy-radius coordinate fix over a short GPS watch window
+ * so phones lock onto true GPS (~10-45m) instead of settling for a ~1km cell-tower fix.
  */
-export async function requestBrowserPosition(): Promise<{ lat: number; lng: number }> {
+function watchBestHighAccuracyPosition(
+  maxWaitMs = 12000,
+  desiredAccuracyMeters = 45
+): Promise<BrowserCoordinates> {
+  return new Promise((resolve, reject) => {
+    let bestFix: BrowserCoordinates | null = null;
+    let settled = false;
+    let watchId = -1;
+
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== -1) navigator.geolocation.clearWatch(watchId);
+      globalThis.clearTimeout(timer);
+      fn();
+    };
+
+    const timer = globalThis.setTimeout(() => {
+      if (bestFix) {
+        finish(() => resolve(bestFix!));
+      } else {
+        finish(() => reject({ code: 3 }));
+      }
+    }, maxWaitMs);
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const candidate: BrowserCoordinates = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 9999
+        };
+        if (!bestFix || candidate.accuracy < bestFix.accuracy) {
+          bestFix = candidate;
+        }
+        if (candidate.accuracy <= desiredAccuracyMeters) {
+          finish(() => resolve(candidate));
+        }
+      },
+      (err) => {
+        if (err.code === 1) {
+          finish(() => reject(err));
+        } else if (bestFix) {
+          finish(() => resolve(bestFix!));
+        } else {
+          finish(() => reject(err));
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: maxWaitMs
+      }
+    );
+  });
+}
+
+/**
+ * Waits up to 12s for true high-accuracy GPS (<= 45m), selecting the tightest fix;
+ * only falls back to standard network location if GPS yields no reading at all.
+ */
+export async function requestBrowserPosition(): Promise<BrowserCoordinates> {
   if (typeof window !== 'undefined' && !window.isSecureContext) {
     throw new LocationError(
       'insecure_context',
@@ -146,12 +213,7 @@ export async function requestBrowserPosition(): Promise<{ lat: number; lng: numb
   }
 
   try {
-    const highAcc = await getCurrentPositionPromise({
-      enableHighAccuracy: true,
-      timeout: 8000,
-      maximumAge: 60000
-    });
-    return { lat: highAcc.coords.latitude, lng: highAcc.coords.longitude };
+    return await watchBestHighAccuracyPosition(12000, 45);
   } catch (firstErr) {
     const mapped = mapPositionError(firstErr);
     if (mapped.reason === 'permission_denied') {
@@ -161,10 +223,14 @@ export async function requestBrowserPosition(): Promise<{ lat: number; lng: numb
     try {
       const standard = await getCurrentPositionPromise({
         enableHighAccuracy: false,
-        timeout: 15000,
-        maximumAge: 300000
+        timeout: 10000,
+        maximumAge: 0
       });
-      return { lat: standard.coords.latitude, lng: standard.coords.longitude };
+      return {
+        lat: standard.coords.latitude,
+        lng: standard.coords.longitude,
+        accuracy: Number.isFinite(standard.coords.accuracy) ? standard.coords.accuracy : 1000
+      };
     } catch (secondErr) {
       throw mapPositionError(secondErr);
     }

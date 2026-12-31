@@ -1,16 +1,20 @@
 const DEFAULT_ALLOWED_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+  'https://bismilla-mobiles.vercel.app',
   'https://bismillahmobilesack-source.github.io'
 ];
 
 export function getAllowedOrigins(): string[] {
   const configured = Deno.env.get('ALLOWED_ORIGINS');
   if (!configured) return DEFAULT_ALLOWED_ORIGINS;
-  return configured
+  const extra = configured
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  return Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...extra]));
 }
 
 export function buildCorsHeaders(req: Request): HeadersInit | null {
