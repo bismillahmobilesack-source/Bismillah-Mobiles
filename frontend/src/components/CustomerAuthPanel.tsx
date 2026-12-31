@@ -166,6 +166,7 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
         email: cleanEmail,
         password,
         options: {
+          emailRedirectTo: window.location.origin,
           data: {
             full_name: cleanName,
             phone: cleanPhone
@@ -174,7 +175,16 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
       });
 
       if (error) {
-        setErrorMsg('Unable to create account with those details. Please try signing in or using Email OTP.');
+        const msg = error.message.toLowerCase();
+        if (msg.includes('rate limit') || msg.includes('too many')) {
+          setErrorMsg(
+            'Supabase email limit reached (2 emails/hr on default SMTP). Use Continue with Google, wait an hour, or connect Custom SMTP in Supabase.'
+          );
+        } else if (msg.includes('already registered')) {
+          setErrorMsg('An account with this email already exists. Please use Sign In or Continue with Google.');
+        } else {
+          setErrorMsg('Unable to create account with those details. Please try Sign In or Continue with Google.');
+        }
         return;
       }
 
@@ -212,19 +222,29 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
       const { error } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
+          emailRedirectTo: window.location.origin,
           shouldCreateUser: true,
           data: fullName.trim() ? { full_name: sanitizeText(fullName, 100), phone: sanitizeText(phone, 20) } : undefined
         }
       });
 
       if (error) {
-        setErrorMsg('Unable to send OTP right now. Please wait a minute and try again.');
+        const msg = error.message.toLowerCase();
+        if (msg.includes('rate limit') || msg.includes('too many') || msg.includes('seconds')) {
+          setErrorMsg(
+            'Email OTP limit reached on Supabase default SMTP (2/hr). Wait or use Continue with Google / Password Sign In.'
+          );
+        } else {
+          setErrorMsg('Unable to send OTP right now. Check Supabase Email provider or use Continue with Google.');
+        }
         return;
       }
 
       setOtpType('email');
       setMode('otp_verify');
-      setInfoMsg(`Supabase OTP sent to ${cleanEmail}. Enter the 6-digit code to verify.`);
+      setInfoMsg(
+        `Verification email sent to ${cleanEmail}. Enter the 6–8 digit code below (or click the link inside the email).`
+      );
     } finally {
       setSubmitting(false);
     }
@@ -271,14 +291,18 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
     if (otpType === 'signup') {
       const { error } = await supabase.auth.resend({
         type: 'signup',
-        email: sanitizeText(email, 254)
+        email: sanitizeText(email, 254),
+        options: { emailRedirectTo: window.location.origin }
       });
-      if (error) setErrorMsg('Please wait before requesting another OTP.');
-      else setInfoMsg('A fresh signup verification OTP was sent.');
+      if (error) setErrorMsg('Please wait or check Supabase email rate limit (2/hr on default SMTP).');
+      else setInfoMsg('A fresh signup verification OTP/link was sent.');
     } else {
-      const { error } = await supabase.auth.signInWithOtp({ email: sanitizeText(email, 254) });
-      if (error) setErrorMsg('Please wait before requesting another OTP.');
-      else setInfoMsg('A fresh login OTP was sent.');
+      const { error } = await supabase.auth.signInWithOtp({
+        email: sanitizeText(email, 254),
+        options: { emailRedirectTo: window.location.origin }
+      });
+      if (error) setErrorMsg('Please wait or check Supabase email rate limit (2/hr on default SMTP).');
+      else setInfoMsg('A fresh login OTP/link was sent.');
     }
   }
 

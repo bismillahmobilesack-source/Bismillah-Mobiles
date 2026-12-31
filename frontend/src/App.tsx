@@ -31,6 +31,7 @@ export function App() {
       fullName: meta.full_name ?? meta.name ?? '',
       phone: meta.phone ?? ''
     });
+    setAuthOpen(false);
   }
 
   useEffect(() => {
