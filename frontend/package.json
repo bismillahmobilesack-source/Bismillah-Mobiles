@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:customer": "vite build --mode customer",
+    "build:owner": "vite build --mode owner",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

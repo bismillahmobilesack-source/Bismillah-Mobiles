@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
+    "build:customer": "npm --prefix frontend run build:customer",
+    "build:owner": "npm --prefix frontend run build:owner",
     "preview": "npm --prefix frontend run preview",
     "typecheck": "npm --prefix frontend run typecheck",
     "test": "npm --prefix frontend test"
