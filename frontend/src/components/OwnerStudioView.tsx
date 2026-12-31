@@ -16,7 +16,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { formatINR } from '../lib/cart';
@@ -336,9 +337,22 @@ export function OwnerStudioView() {
 
   async function handleFileChosen(file: File | undefined) {
     if (!file) return;
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
     const compressed = await compressProductImage(file, 900, 0.82);
     setSelectedFile(compressed);
     setPreviewUrl(URL.createObjectURL(compressed));
+  }
+
+  function handleClearImage() {
+    if (previewUrl && previewUrl.startsWith('blob:')) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
   async function handlePasswordSignIn(e: React.FormEvent) {
@@ -468,8 +482,7 @@ export function OwnerStudioView() {
       setPrice('');
       setStockQty('10');
       setSpecNote('');
-      setSelectedFile(null);
-      setPreviewUrl(null);
+      handleClearImage();
       await loadOwnerData();
     } finally {
       setUploading(false);
@@ -928,6 +941,17 @@ export function OwnerStudioView() {
                   <Upload size={16} />
                   <span>Upload Photo</span>
                 </button>
+                {previewUrl && (
+                  <button
+                    type="button"
+                    className="btn-paper-danger"
+                    onClick={handleClearImage}
+                    aria-label="Cancel selected image"
+                  >
+                    <X size={16} />
+                    <span>Cancel Image</span>
+                  </button>
+                )}
               </div>
             </div>
 

@@ -455,7 +455,8 @@ button, input, select {
 }
 
 .btn-paper-primary,
-.btn-paper-secondary {
+.btn-paper-secondary,
+.btn-paper-danger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -486,6 +487,16 @@ button, input, select {
 .btn-paper-secondary {
   background: var(--card);
   border-color: var(--hairline);
+}
+
+.btn-paper-danger {
+  background: #FBEAEA;
+  color: #8E2424;
+  border-color: #E5B8B8;
+}
+
+.btn-paper-danger:hover:not(:disabled) {
+  background: #F5D6D6;
 }
 
 .btn-full {
