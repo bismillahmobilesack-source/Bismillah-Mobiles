@@ -75,7 +75,7 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
 
   async function handleOAuthSignIn(provider: 'google' | 'apple') {
     if (!supabase) {
-      setErrorMsg('Supabase is not configured. Check frontend/.env.');
+      setErrorMsg('Customer sign-in service is temporarily unavailable.');
       return;
     }
     setErrorMsg(null);
@@ -102,7 +102,7 @@ export function CustomerAuthPanel({ isOpen, onClose, onAuthenticated }: Customer
       return;
     }
     if (!supabase) {
-      setErrorMsg('Supabase is not configured.');
+      setErrorMsg('Customer sign-in service is temporarily unavailable.');
       return;
     }
 
