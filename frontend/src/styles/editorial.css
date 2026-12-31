@@ -1064,7 +1064,8 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  min-height: 36px;
+  padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--hairline);
   background: var(--paper);
@@ -1079,6 +1080,11 @@ button, input, select {
   background: #E4EFEA;
 }
 
+.locate-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 .checkout-form textarea {
   padding: 10px 12px;
   border-radius: 10px;
@@ -1089,9 +1095,27 @@ button, input, select {
   resize: vertical;
 }
 
+.location-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
 .location-note {
   font-size: 11.5px;
   color: var(--forest);
+}
+
+.location-pin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--forest);
+  text-decoration: underline;
 }
 
 .oauth-stack {

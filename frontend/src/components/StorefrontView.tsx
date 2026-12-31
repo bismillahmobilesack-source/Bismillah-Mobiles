@@ -25,6 +25,13 @@ import {
 } from '../lib/cart';
 import type { CustomerSessionInfo } from '../App';
 import { isValidAddress, isValidEmail, isValidPhone, sanitizeText } from '../lib/inputValidation';
+import {
+  buildGoogleMapsPinUrl,
+  formatFallbackCoordsAddress,
+  LocationError,
+  requestBrowserPosition,
+  reverseGeocodeCoords
+} from '../lib/location';
 import { UpiPaymentPanel } from './UpiPaymentPanel';
 import type {
   CartItem,
@@ -191,49 +198,33 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
 
   const totals = useMemo(() => calculateInvoiceTotals(cart, 0), [cart]);
 
-  function handleDetectLiveLocation() {
-    if (!('geolocation' in navigator)) {
-      setLocationNote('Live location is not supported by this browser. Please type your address.');
-      return;
-    }
-
+  async function handleDetectLiveLocation() {
     setLocating(true);
     setLocationNote('Tracking your live location...');
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setDeliveryLat(lat);
-        setDeliveryLng(lng);
+    try {
+      const { lat, lng } = await requestBrowserPosition();
+      setDeliveryLat(lat);
+      setDeliveryLng(lng);
+      setLocationNote('Coordinates found. Looking up street address...');
 
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}`
-          );
-          if (res.ok) {
-            const geo = (await res.json()) as { display_name?: string };
-            if (geo.display_name) {
-              setDeliveryAddress(geo.display_name);
-              setLocationNote(`Live location captured (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
-              setLocating(false);
-              return;
-            }
-          }
-        } catch {
-          // Fallback to coordinates if reverse geocoding is unreachable
-        }
-
-        setDeliveryAddress(`GPS Location: ${lat.toFixed(5)}, ${lng.toFixed(5)} (Please add door no. / street)`);
-        setLocationNote('Coordinates captured. You can refine the street details above.');
-        setLocating(false);
-      },
-      () => {
-        setLocationNote('Location permission denied or unavailable. Please enter your address manually.');
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
+      const resolvedAddress = await reverseGeocodeCoords(lat, lng);
+      if (resolvedAddress) {
+        setDeliveryAddress(resolvedAddress);
+        setLocationNote(`Live location captured (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
+      } else {
+        setDeliveryAddress(formatFallbackCoordsAddress(lat, lng));
+        setLocationNote('GPS coordinates captured. Please add your door/street details above.');
+      }
+    } catch (err) {
+      if (err instanceof LocationError) {
+        setLocationNote(err.message);
+      } else {
+        setLocationNote('Unable to detect live location right now. Please enter your address manually.');
+      }
+    } finally {
+      setLocating(false);
+    }
   }
 
   async function handleCheckoutSubmit(e: React.FormEvent) {
@@ -687,7 +678,21 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
                     onChange={(e) => setDeliveryAddress(e.target.value)}
                     required
                   />
-                  {locationNote && <p className="location-note tabular-nums">{locationNote}</p>}
+                  {(locationNote || (deliveryLat !== null && deliveryLng !== null)) && (
+                    <div className="location-meta-row">
+                      {locationNote && <p className="location-note tabular-nums">{locationNote}</p>}
+                      {deliveryLat !== null && deliveryLng !== null && (
+                        <a
+                          href={buildGoogleMapsPinUrl(deliveryLat, deliveryLng)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="location-pin-link"
+                        >
+                          View GPS Pin <ArrowUpRight size={12} />
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <select
