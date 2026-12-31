@@ -1,6 +1,9 @@
 # Dependencies
 **/node_modules/
 
+# Supabase CLI temp files
+**/.temp/
+
 # Environment variables (never commit secrets)
 **/.env
 **/.env.local
