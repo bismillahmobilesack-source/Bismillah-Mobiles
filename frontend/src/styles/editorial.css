@@ -1515,3 +1515,15 @@ button, input, select {
   border: 1px solid var(--hairline);
   background: var(--card);
 }
+
+.product-grid-column {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.load-more-row {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}

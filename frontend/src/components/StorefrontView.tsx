@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   MapPin,
   Phone,
@@ -50,11 +50,17 @@ interface LookupResponse {
   message?: string;
 }
 
+const CATALOG_CACHE_KEY = 'bm_catalog_cache_v1';
+const CATALOG_CACHE_TTL_MS = 60 * 1000;
+const PAGE_SIZE = 12;
+
 export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProps) {
   const [products, setProducts] = useState<Product[]>(STARTER_CATALOG);
   const [usingLiveDb, setUsingLiveDb] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredQuery = useDeferredValue(searchQuery);
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all'>('all');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [cart, setCart] = useState<CartItem[]>([]);
 
   // Compulsory Checkout & Delivery State
@@ -89,6 +95,29 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
 
   useEffect(() => {
     let cancelled = false;
+
+    // Serve cached catalog immediately if fresh (< 60s) to reduce DB hits under traffic spikes
+    try {
+      const cachedRaw = window.sessionStorage.getItem(CATALOG_CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw) as {
+          ts?: number;
+          products?: Product[];
+          upiId?: string | null;
+          merchant?: string;
+        };
+        if (cached.ts && Date.now() - cached.ts < CATALOG_CACHE_TTL_MS && cached.products?.length) {
+          setProducts(cached.products);
+          setUsingLiveDb(true);
+          if (cached.upiId) setShopUpiId(cached.upiId);
+          if (cached.merchant) setShopUpiMerchant(cached.merchant);
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
     async function fetchCatalog() {
       if (!supabase) return;
       const [{ data, error }, { data: settingsData }] = await Promise.all([
@@ -96,7 +125,8 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
           .from('products')
           .select('id, sku, name, category, brand, specs, price, stock_qty, is_serialized, image_url, is_active')
           .eq('is_active', true)
-          .order('created_at', { ascending: false }),
+          .order('created_at', { ascending: false })
+          .limit(60),
         supabase
           .from('shop_settings')
           .select('upi_id, upi_merchant_name')
@@ -105,8 +135,22 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
       ]);
 
       if (!cancelled && !error && data && data.length > 0) {
-        setProducts(data as Product[]);
+        const liveProducts = data as Product[];
+        setProducts(liveProducts);
         setUsingLiveDb(true);
+        try {
+          window.sessionStorage.setItem(
+            CATALOG_CACHE_KEY,
+            JSON.stringify({
+              ts: Date.now(),
+              products: liveProducts,
+              upiId: settingsData?.upi_id ?? null,
+              merchant: settingsData?.upi_merchant_name ?? 'Bismilah Mobiles'
+            })
+          );
+        } catch {
+          // Ignore quota errors
+        }
       }
       if (!cancelled && settingsData?.upi_id) {
         setShopUpiId(settingsData.upi_id);
@@ -121,8 +165,12 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
     };
   }, []);
 
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [activeCategory, deferredQuery]);
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return products.filter((p) => {
       const catMatch = activeCategory === 'all' || p.category === activeCategory;
       const specText = Object.values(p.specs || {}).join(' ').toLowerCase();
@@ -134,7 +182,12 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
         specText.includes(q);
       return catMatch && textMatch;
     });
-  }, [products, searchQuery, activeCategory]);
+  }, [products, deferredQuery, activeCategory]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleCount),
+    [filteredProducts, visibleCount]
+  );
 
   const totals = useMemo(() => calculateInvoiceTotals(cart, 0), [cart]);
 
@@ -374,6 +427,10 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
               <img
                 src="/images/shop-front.jpg"
                 alt="Bismilah Mobiles storefront at No. 96 Bazaar Street, Acharapakkam"
+                width={864}
+                height={1152}
+                decoding="async"
+                fetchPriority="high"
                 className="shopfront-img"
               />
             </div>
@@ -429,66 +486,83 @@ export function StorefrontView({ customer, onRequireSignIn }: StorefrontViewProp
 
           <div className="catalog-cart-grid">
             {/* Product Grid */}
-            <div className="product-grid">
-              {filteredProducts.map((product) => {
-                const inCart = cart.find((c) => c.product.id === product.id);
-                const qtyInCart = inCart?.quantity ?? 0;
+            <div className="product-grid-column">
+              <div className="product-grid">
+                {visibleProducts.map((product) => {
+                  const inCart = cart.find((c) => c.product.id === product.id);
+                  const qtyInCart = inCart?.quantity ?? 0;
 
-                return (
-                  <article key={product.id} className="product-card">
-                    {product.image_url && (
-                      <div className="product-thumb-wrap">
-                        <img
-                          src={product.image_url}
-                          alt={product.name}
-                          loading="lazy"
-                          className="product-thumb-img"
-                        />
-                      </div>
-                    )}
-                    <div className="product-card-top">
-                      <span className="sku-tag tabular-nums">{product.sku}</span>
-                      <span className="brand-tag">{product.brand}</span>
-                    </div>
-
-                    <h3 className="product-title">{product.name}</h3>
-
-                    <dl className="spec-list">
-                      {Object.entries(product.specs || {}).map(([k, v]) => (
-                        <div key={k} className="spec-row">
-                          <dt>{k}</dt>
-                          <dd>{v}</dd>
+                  return (
+                    <article key={product.id} className="product-card">
+                      {product.image_url && (
+                        <div className="product-thumb-wrap">
+                          <img
+                            src={product.image_url}
+                            alt={product.name}
+                            width={400}
+                            height={300}
+                            loading="lazy"
+                            decoding="async"
+                            className="product-thumb-img"
+                          />
                         </div>
-                      ))}
-                    </dl>
-
-                    <div className="product-footer">
-                      <div>
-                        <span className="price-value tabular-nums">{formatINR(product.price)}</span>
-                        <span className="stock-note tabular-nums">
-                          {product.stock_qty > 0 ? `${product.stock_qty} available` : 'Out of stock'}
-                        </span>
+                      )}
+                      <div className="product-card-top">
+                        <span className="sku-tag tabular-nums">{product.sku}</span>
+                        <span className="brand-tag">{product.brand}</span>
                       </div>
 
-                      <button
-                        type="button"
-                        className="btn-paper-primary"
-                        disabled={product.stock_qty <= 0 || qtyInCart >= MAX_ITEM_QUANTITY}
-                        onClick={() => setCart((prev) => addItemToCart(prev, product, 1))}
-                      >
-                        <Plus size={15} />
-                        <span>
-                          {qtyInCart >= MAX_ITEM_QUANTITY
-                            ? `Max ${MAX_ITEM_QUANTITY}`
-                            : qtyInCart > 0
-                              ? `Added (${qtyInCart})`
-                              : 'Add to Order'}
-                        </span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+                      <h3 className="product-title">{product.name}</h3>
+
+                      <dl className="spec-list">
+                        {Object.entries(product.specs || {}).map(([k, v]) => (
+                          <div key={k} className="spec-row">
+                            <dt>{k}</dt>
+                            <dd>{v}</dd>
+                          </div>
+                        ))}
+                      </dl>
+
+                      <div className="product-footer">
+                        <div>
+                          <span className="price-value tabular-nums">{formatINR(product.price)}</span>
+                          <span className="stock-note tabular-nums">
+                            {product.stock_qty > 0 ? `${product.stock_qty} available` : 'Out of stock'}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn-paper-primary"
+                          disabled={product.stock_qty <= 0 || qtyInCart >= MAX_ITEM_QUANTITY}
+                          onClick={() => setCart((prev) => addItemToCart(prev, product, 1))}
+                        >
+                          <Plus size={15} />
+                          <span>
+                            {qtyInCart >= MAX_ITEM_QUANTITY
+                              ? `Max ${MAX_ITEM_QUANTITY}`
+                              : qtyInCart > 0
+                                ? `Added (${qtyInCart})`
+                                : 'Add to Order'}
+                          </span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+
+              {visibleCount < filteredProducts.length && (
+                <div className="load-more-row">
+                  <button
+                    type="button"
+                    className="btn-paper-secondary"
+                    onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                  >
+                    Show More ({filteredProducts.length - visibleCount} remaining)
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Order Bag & Checkout (Pay in Store / UPI / Cash) */}

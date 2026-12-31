@@ -35,6 +35,7 @@ import {
   isValidSku,
   sanitizeText
 } from '../lib/inputValidation';
+import { compressProductImage } from '../lib/imageCompress';
 import { isValidUpiId } from '../lib/upi';
 import { UpiPaymentPanel } from './UpiPaymentPanel';
 import type { PaymentMethod, Product, ProductCategory, RepairStatus, UserRole } from '../types/database';
@@ -333,10 +334,11 @@ export function OwnerStudioView() {
     }
   }, [category]);
 
-  function handleFileChosen(file: File | undefined) {
+  async function handleFileChosen(file: File | undefined) {
     if (!file) return;
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
+    const compressed = await compressProductImage(file, 900, 0.82);
+    setSelectedFile(compressed);
+    setPreviewUrl(URL.createObjectURL(compressed));
   }
 
   async function handlePasswordSignIn(e: React.FormEvent) {
