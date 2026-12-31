@@ -30,8 +30,22 @@ function ownerRootPlugin(): PluginOption {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, '.', 'VITE_');
+  const env = loadEnv(mode, '.', '');
   const target = resolveAppTarget(mode, env);
+
+  const resolvedSupabaseUrl = (
+    env.VITE_SUPABASE_URL ||
+    env.NEXT_PUBLIC_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    ''
+  ).trim();
+  const resolvedSupabaseKey = (
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
 
   const input: Record<string, string> =
     target === 'customer'
@@ -47,6 +61,14 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins,
+    define: {
+      ...(resolvedSupabaseUrl
+        ? { 'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(resolvedSupabaseUrl) }
+        : {}),
+      ...(resolvedSupabaseKey
+        ? { 'import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY': JSON.stringify(resolvedSupabaseKey) }
+        : {})
+    },
     build: {
       outDir: 'dist',
       sourcemap: false,
